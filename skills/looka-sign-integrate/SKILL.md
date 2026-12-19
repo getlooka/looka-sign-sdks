@@ -22,6 +22,9 @@ Fetch these pages and follow them. Do not write routes, parameters or package na
 2. Ask the user to create an API key (Settings, API keys) and to put it in `LOOKA_CONSENT_API_KEY` themselves.
 3. Pick the shape: the server creates the request; the person signs on the LOOKA page (redirect, embedded window or mobile SDK); a webhook tells the server.
 
+With Node, `@getlooka/sign` covers the whole flow, signed PDF included (`signatures.pdf`, version 0.4.0 or later).
+Without a public address for webhooks, poll `signatureRequests.get` until `status` is `SIGNED`.
+
 ## Rules
 
 Always apply `looka-sign-best-practices`.

@@ -1,7 +1,7 @@
 # @getlooka/sign
 
-Server SDK for [LOOKA Sign](https://developers.getlooka.com/docs/consent): read your documents, create signature requests
-and verify webhooks.
+Server SDK for [LOOKA Sign](https://developers.getlooka.com/docs/consent): read your documents, create signature requests,
+download signed PDFs and verify webhooks.
 Node 18+, no dependencies, ESM and CommonJS.
 
 ```bash
@@ -25,7 +25,7 @@ const { fields } = await looka.documents.get(documents[0].id); // fields: key, t
 ```ts
 import { LookaSign } from '@getlooka/sign';
 
-const looka = new LookaSign({ apiKey: process.env.LOOKA_SIGN_API_KEY! });
+const looka = new LookaSign({ apiKey: process.env.LOOKA_CONSENT_API_KEY! });
 
 const request = await looka.signatureRequests.create(documentId, {
   externalRef: interviewId,   // your id: calling again returns the same open request
@@ -44,6 +44,17 @@ if (await looka.signatureRequests.isSigned(requestId)) { /* start the interview 
 ```
 
 or with the `signature.completed` webhook.
+
+## Save the signed PDF
+
+```ts
+import { writeFile } from 'node:fs/promises';
+
+const { signatureId } = await looka.signatureRequests.get(requestId); // set once signed
+const signature = await looka.signatures.get(signatureId!);           // who, when, answers, hashes
+await writeFile(`${signature.id}.pdf`, await looka.signatures.pdf(signature.id));
+// Or find it by your own id: looka.signatures.list(documentId, { externalRef })
+```
 
 ## Test mode
 
@@ -72,6 +83,15 @@ app.post('/looka/webhooks', express.raw({ type: 'application/json' }), (req, res
 ```
 
 Events older than 5 minutes are refused. The same event can arrive twice: keep the `id`s you handled.
+
+To test your endpoint on your machine, `webhooks.sign` builds the header for a body you post yourself:
+
+```ts
+const body = JSON.stringify({ id: crypto.randomUUID(), type: 'signature.completed', livemode: false,
+  data: { externalRef: 'participant-1042' } });
+await fetch('http://localhost:3000/looka/webhooks', { method: 'POST', body,
+  headers: { 'Content-Type': 'application/json', 'Looka-Signature': webhooks.sign(body, process.env.LOOKA_WEBHOOK_SECRET!) } });
+```
 
 ## Other calls
 

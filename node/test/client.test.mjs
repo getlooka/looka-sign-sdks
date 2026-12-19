@@ -107,3 +107,20 @@ test('CommonJS build loads', () => {
   const cjs = require('../dist/cjs/index.js');
   assert.equal(typeof cjs.LookaSign, 'function');
 });
+
+test('reads signatures and downloads the signed PDF as bytes', async () => {
+  const calls = [];
+  const replies = [
+    new Response(JSON.stringify([{ id: 's1' }]), { status: 200 }),
+    new Response(JSON.stringify({ id: 's1', values: [] }), { status: 200 }),
+    new Response(new Uint8Array([37, 80, 68, 70, 0, 255]), { status: 200 }),
+    new Response(JSON.stringify({ code: 'consent.signature.not_found' }), { status: 404 }),
+  ];
+  const sign = new LookaSign({ apiKey: 'k', fetch: async (url) => (calls.push(url), replies.shift()) });
+  assert.equal((await sign.signatures.list('d', { externalRef: 'p 1' }))[0].id, 's1');
+  assert.deepEqual((await sign.signatures.get('s1')).values, []);
+  assert.deepEqual([...await sign.signatures.pdf('s1', { language: 'fr' })], [37, 80, 68, 70, 0, 255]);
+  await assert.rejects(sign.signatures.pdf('s2'), e => e.code === 'consent.signature.not_found');
+  assert.deepEqual(calls.map(u => u.replace('https://api.getlooka.com/consent/v1', '')),
+    ['/documents/d/signatures?externalRef=p+1', '/signatures/s1', '/signatures/s1/pdf?language=fr', '/signatures/s2/pdf']);
+});
