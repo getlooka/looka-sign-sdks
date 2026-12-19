@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const DEFAULT_BASE_URL = 'https://api.getlooka.com';
-export const VERSION = '0.3.0';
+export const VERSION = '0.4.0';
 
 /** Request status; an expired request is read from `expiresAt`. */
 export type RequestStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SIGNED' | 'CANCELLED';
@@ -87,6 +87,31 @@ export interface ConsentDocument {
   fields?: DocumentField[];
 }
 
+/** One answer of a signature. */
+export interface SignatureValue {
+  key: string;
+  type: string;
+  label: string;
+  value: string;
+}
+
+export interface Signature {
+  id: string;
+  documentId: string;
+  fullName: string;
+  email?: string;
+  submittedAt: string;
+  /** Fingerprints of the document as signed and of the answers. */
+  documentHash: string;
+  valuesHash: string;
+  externalRef?: string;
+  metadata?: Record<string, unknown>;
+  /** Returned by `signatures.get` only. */
+  values?: SignatureValue[];
+  /** `false` for test mode. */
+  livemode: boolean;
+}
+
 export type WebhookEventType = 'signature.completed' | 'investigator.signed' | 'request.expired' | 'ping';
 
 export interface WebhookEvent<T = Record<string, unknown>> {
@@ -138,6 +163,7 @@ export class LookaSignWebhookError extends Error {
 export class LookaSign {
   readonly documents: Documents;
   readonly signatureRequests: SignatureRequests;
+  readonly signatures: Signatures;
   readonly webhooks = webhooks;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -153,10 +179,12 @@ export class LookaSign {
     this.fetchImpl = f.bind(globalThis);
     this.documents = new Documents(this);
     this.signatureRequests = new SignatureRequests(this);
+    this.signatures = new Signatures(this);
   }
 
   /** @internal */
-  async request<T>(method: string, path: string, body?: unknown, retry = method === 'GET'): Promise<{ status: number; data: T }> {
+  async request<T>(method: string, path: string, body?: unknown, retry = method === 'GET',
+    binary = false): Promise<{ status: number; data: T }> {
     const maxRetries = retry ? this.options.maxRetries ?? 2 : 0;
     for (let attempt = 0; ; attempt++) {
       const controller = new AbortController();
@@ -168,7 +196,7 @@ export class LookaSign {
           signal: controller.signal,
           headers: {
             Authorization: `Bearer ${this.options.apiKey}`,
-            Accept: 'application/json',
+            Accept: binary ? 'application/pdf, application/problem+json' : 'application/json',
             'User-Agent': `looka-sign-node/${VERSION}`,
             ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
           },
@@ -184,6 +212,7 @@ export class LookaSign {
       }
       clearTimeout(timer);
       if (response.ok) {
+        if (binary) return { status: response.status, data: Buffer.from(await response.arrayBuffer()) as T };
         const text = await response.text();
         return { status: response.status, data: (text ? JSON.parse(text) : undefined) as T };
       }
@@ -252,6 +281,32 @@ export class SignatureRequests {
   /** True only when LOOKA Sign confirms the signature: trust this, not the result an app reports. */
   async isSigned(requestId: string): Promise<boolean> {
     return (await this.get(requestId)).status === 'SIGNED';
+  }
+}
+
+/** Signatures received, and their signed PDF. */
+export class Signatures {
+  constructor(private readonly client: LookaSign) {}
+
+  /** Newest first; `externalRef` keeps those made through a request with that reference. */
+  list(documentId: string, filter: { externalRef?: string } = {}): Promise<Signature[]> {
+    const query = new URLSearchParams();
+    if (filter.externalRef) query.set('externalRef', filter.externalRef);
+    const q = query.toString();
+    return this.client.request<Signature[]>('GET',
+      `/documents/${segment(documentId)}/signatures${q ? '?' + q : ''}`).then(r => r.data);
+  }
+
+  /** One signature with its answers. */
+  get(signatureId: string): Promise<Signature> {
+    return this.client.request<Signature>('GET', `/signatures/${segment(signatureId)}`).then(r => r.data);
+  }
+
+  /** The signed PDF with its certificate. Default language: the one of the request. */
+  pdf(signatureId: string, options: { language?: 'fr' | 'en' } = {}): Promise<Buffer> {
+    const q = options.language ? `?language=${options.language}` : '';
+    return this.client.request<Buffer>('GET', `/signatures/${segment(signatureId)}/pdf${q}`, undefined, true, true)
+      .then(r => r.data);
   }
 }
 

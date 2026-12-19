@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- `@getlooka/sign`: `signatures.list`, `signatures.get` and `signatures.pdf` (signed PDF).
+  The examples use `LOOKA_CONSENT_API_KEY`, as the guides do. Other packages are unchanged.
+
 ## 0.3.0
 
 - `@getlooka/sign`: test mode (`lk_test_…` keys), with `livemode` on requests and webhook events and
