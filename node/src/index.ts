@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const DEFAULT_BASE_URL = 'https://api.getlooka.com';
-export const VERSION = '0.4.0';
+export const VERSION = '0.5.0';
 
 /** Request status; an expired request is read from `expiresAt`. */
 export type RequestStatus = 'PENDING' | 'SENT' | 'FAILED' | 'SIGNED' | 'CANCELLED';
@@ -112,7 +112,90 @@ export interface Signature {
   livemode: boolean;
 }
 
-export type WebhookEventType = 'signature.completed' | 'investigator.signed' | 'request.expired' | 'ping';
+export type CaseStatus = 'IN_PROGRESS' | 'COMPLETED' | 'REFUSED' | 'CANCELLED';
+
+export type CaseStepStatus = 'WAITING' | 'INVITED' | 'SIGNED' | 'REFUSED' | 'SKIPPED';
+
+/** Roles and steps of a document signed by several people; `rule` `ANY`: one signer of the step is enough. */
+export interface SigningWorkflow {
+  /** The public link of the document starts a case. */
+  openStart: boolean;
+  steps: { rule: 'ALL' | 'ANY'; roles: { key: string; name: string; email?: string }[] }[];
+}
+
+export interface CreateSigningCase {
+  /** Email of each role chosen at launch, by role key. */
+  people?: Record<string, string>;
+  /** Your own id; creating again with the same value returns the case, unless refused or cancelled. */
+  externalRef?: string;
+  language?: string;
+  note?: string;
+  metadata?: Record<string, string | number | boolean | null>;
+  /** `false`: no invitation or reminder email, you hand each `signUrl` over yourself. */
+  notify?: boolean;
+}
+
+export interface SigningCaseStep {
+  /** Position of the step, from 1. */
+  step: number;
+  role: string;
+  roleName: string;
+  email?: string;
+  fullName?: string;
+  status: CaseStepStatus;
+  invitedAt?: string;
+  closedAt?: string;
+  /** Why the signer refused. */
+  reason?: string;
+  /** Personal link, only while this person is expected: never log it. */
+  signUrl?: string;
+  embedUrl?: string;
+  remindedAt?: string;
+  reminderCount: number;
+  error?: string;
+}
+
+export interface SigningCase {
+  id: string;
+  documentId: string;
+  status: CaseStatus;
+  currentStep: number;
+  language: string;
+  externalRef?: string;
+  metadata?: Record<string, unknown>;
+  notify: boolean;
+  createdAt: string;
+  closedAt?: string;
+  cancelReason?: string;
+  /** The final signature, once completed. */
+  signatureId?: string;
+  livemode: boolean;
+  steps: SigningCaseStep[];
+  /** True when this call launched the case, false when it already existed for this `externalRef`. */
+  created?: boolean;
+}
+
+/** `data` of the `signing_case.*` webhooks. */
+export interface SigningCaseEventData {
+  documentId: string;
+  caseId: string;
+  externalRef?: string;
+  metadata?: Record<string, unknown>;
+  status: CaseStatus;
+  /** `step_signed` and `refused`: who signed or refused. */
+  step?: number;
+  role?: string;
+  roleName?: string;
+  email?: string;
+  fullName?: string;
+  /** `completed`. */
+  signatureId?: string;
+  /** `refused` and `cancelled`. */
+  reason?: string;
+}
+
+export type WebhookEventType = 'signature.completed' | 'investigator.signed' | 'request.expired' | 'ping'
+  | 'signing_case.step_signed' | 'signing_case.completed' | 'signing_case.refused' | 'signing_case.cancelled';
 
 export interface WebhookEvent<T = Record<string, unknown>> {
   id: string;
@@ -164,6 +247,7 @@ export class LookaSign {
   readonly documents: Documents;
   readonly signatureRequests: SignatureRequests;
   readonly signatures: Signatures;
+  readonly signingCases: SigningCases;
   readonly webhooks = webhooks;
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch;
@@ -180,6 +264,7 @@ export class LookaSign {
     this.documents = new Documents(this);
     this.signatureRequests = new SignatureRequests(this);
     this.signatures = new Signatures(this);
+    this.signingCases = new SigningCases(this);
   }
 
   /** @internal */
@@ -310,6 +395,50 @@ export class Signatures {
   }
 }
 
+/** Documents signed by several people in order. The workflow itself is set up in the LOOKA Sign editor. */
+export class SigningCases {
+  constructor(private readonly client: LookaSign) {}
+
+  /** Roles and steps of a document. */
+  workflow(documentId: string): Promise<SigningWorkflow> {
+    return this.client.request<SigningWorkflow>('GET', `/documents/${segment(documentId)}/workflow`).then(r => r.data);
+  }
+
+  /** Launches a case and invites the first step; with `externalRef` the call is safe to retry. */
+  async create(documentId: string, params: CreateSigningCase): Promise<SigningCase> {
+    const { status, data } = await this.client.request<SigningCase>('POST',
+      `/documents/${segment(documentId)}/signing-cases`, params, !!params.externalRef);
+    return { ...data, created: status === 201 };
+  }
+
+  get(caseId: string): Promise<SigningCase> {
+    return this.client.request<SigningCase>('GET', `/signing-cases/${segment(caseId)}`).then(r => r.data);
+  }
+
+  list(documentId: string, filter: { externalRef?: string; status?: CaseStatus } = {}): Promise<SigningCase[]> {
+    const query = new URLSearchParams();
+    if (filter.externalRef) query.set('externalRef', filter.externalRef);
+    if (filter.status) query.set('status', filter.status);
+    const q = query.toString();
+    return this.client.request<SigningCase[]>('GET',
+      `/documents/${segment(documentId)}/signing-cases${q ? '?' + q : ''}`).then(r => r.data);
+  }
+
+  cancel(caseId: string, options: { reason?: string } = {}): Promise<SigningCase> {
+    return this.client.request<SigningCase>('POST', `/signing-cases/${segment(caseId)}/cancel`, options).then(r => r.data);
+  }
+
+  /** Emails the same link again; at most one reminder every 10 minutes. */
+  remind(caseId: string, role: string): Promise<SigningCase> {
+    return this.client.request<SigningCase>('POST', `${step(caseId, role)}/remind`).then(r => r.data);
+  }
+
+  /** Another signer for a role that has not signed; the previous link stops working. */
+  replace(caseId: string, role: string, email: string): Promise<SigningCase> {
+    return this.client.request<SigningCase>('PUT', step(caseId, role), { email }).then(r => r.data);
+  }
+}
+
 export interface VerifyOptions {
   /** Accepted clock skew in seconds (default 300). */
   toleranceSeconds?: number;
@@ -361,6 +490,10 @@ export const webhooks = {
 function segment(id: string): string {
   if (!id) throw new Error('LookaSign: id is required');
   return encodeURIComponent(id);
+}
+
+function step(caseId: string, role: string): string {
+  return `/signing-cases/${segment(caseId)}/steps/${segment(role)}`;
 }
 
 function backoff(attempt: number): number {

@@ -19,3 +19,13 @@ description: >-
 - Test error codes on `code`, never on `detail`.
 - Keep `signatureId` and `valuesHash` with your record.
 - Learn of signatures through webhooks (`looka-sign-webhooks`) rather than polling.
+
+## Several signers in order
+
+A document with a signing workflow refuses signature requests (`consent.workflow.required`): launch a case
+with `signingCases.create(documentId, { people, externalRef })` (`POST /documents/{id}/signing-cases`).
+
+- Read the role keys first with `signingCases.workflow(documentId)`; do not guess them.
+- The workflow is set up in the LOOKA Sign editor, not through the API.
+- `notify: false`: hand each `steps[].signUrl` to its person as they become expected.
+- `remind`, `replace` and `cancel` work only while the case is `IN_PROGRESS`.

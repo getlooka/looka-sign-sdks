@@ -17,3 +17,9 @@ description: >-
 - Answer quickly and ignore an event `id` already handled.
 - Handle `signature.completed` and `request.expired`.
 - Never mark a person as consented from the browser redirection alone.
+
+## Signing workflows
+
+`signing_case.step_signed`, `signing_case.completed`, `signing_case.refused` and `signing_case.cancelled`
+carry `caseId`, `externalRef` and `status`. A completed case also sends `signature.completed`: act on one
+of the two, not both.
