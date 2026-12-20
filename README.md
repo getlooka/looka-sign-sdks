@@ -73,7 +73,7 @@ Details: [developers.getlooka.com](https://developers.getlooka.com/docs/consent/
 
 | Folder | Package | Version |
 |---|---|---|
-| `node` | [`@getlooka/sign`](https://www.npmjs.com/package/@getlooka/sign) (server) | 0.4.0 |
+| `node` | [`@getlooka/sign`](https://www.npmjs.com/package/@getlooka/sign) (server) | 0.5.0 |
 | `android` | [`com.getlooka:sign-android`](https://central.sonatype.com/artifact/com.getlooka/sign-android) | 0.1.0 |
 | `ios` | Swift Package `LookaSign` | 0.1.0 |
 | `flutter` | [`looka_sign`](https://pub.dev/packages/looka_sign) | 0.1.1 |

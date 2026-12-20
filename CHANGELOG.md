@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- `@getlooka/sign`: documents signed by several people (`signingCases`: workflow, create, get, list,
+  remind, replace, cancel) and the `signing_case.*` webhook event types. Other packages are unchanged.
+
 ## 0.4.0
 
 - `@getlooka/sign`: `signatures.list`, `signatures.get` and `signatures.pdf` (signed PDF).

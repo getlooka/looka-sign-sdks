@@ -124,3 +124,33 @@ test('reads signatures and downloads the signed PDF as bytes', async () => {
   assert.deepEqual(calls.map(u => u.replace('https://api.getlooka.com/consent/v1', '')),
     ['/documents/d/signatures?externalRef=p+1', '/signatures/s1', '/signatures/s1/pdf?language=fr', '/signatures/s2/pdf']);
 });
+
+test('signing cases: launch, follow, remind, replace and cancel', async () => {
+  const fetch = fakeFetch([
+    { status: 200, body: { openStart: false, steps: [] } },
+    { status: 201, body: { id: 'c1', status: 'IN_PROGRESS' } },
+    { status: 200, body: [] },
+    { status: 200, body: {} },
+    { status: 200, body: {} },
+    { status: 200, body: {} },
+    { status: 200, body: {} },
+  ]);
+  const sign = new LookaSign({ apiKey: 'k', fetch });
+  await sign.signingCases.workflow('d1');
+  assert.equal((await sign.signingCases.create('d1', { people: { director: 'a@example.org' } })).created, true);
+  await sign.signingCases.list('d1', { externalRef: 'leave-1', status: 'IN_PROGRESS' });
+  await sign.signingCases.get('c1');
+  await sign.signingCases.remind('c1', 'director');
+  await sign.signingCases.replace('c1', 'director', 'b@example.org');
+  await sign.signingCases.cancel('c1', { reason: 'Duplicate' });
+  assert.deepEqual(fetch.calls.map(c => `${c.init.method} ${c.url.replace('https://api.getlooka.com/consent/v1', '')}`), [
+    'GET /documents/d1/workflow',
+    'POST /documents/d1/signing-cases',
+    'GET /documents/d1/signing-cases?externalRef=leave-1&status=IN_PROGRESS',
+    'GET /signing-cases/c1',
+    'POST /signing-cases/c1/steps/director/remind',
+    'PUT /signing-cases/c1/steps/director',
+    'POST /signing-cases/c1/cancel',
+  ]);
+  assert.deepEqual(JSON.parse(fetch.calls[5].init.body), { email: 'b@example.org' });
+});

@@ -56,6 +56,27 @@ await writeFile(`${signature.id}.pdf`, await looka.signatures.pdf(signature.id))
 // Or find it by your own id: looka.signatures.list(documentId, { externalRef })
 ```
 
+## Several signers
+
+When a document has a signing workflow (set up in the editor), launch a case instead of a request.
+People sign step by step; the final signature is a normal one (`signatures.get`, `signatures.pdf`).
+
+```ts
+const workflow = await sign.signingCases.workflow(documentId); // role keys
+const leave = await sign.signingCases.create(documentId, {
+  people: { employee: 'awa@example.org', director: 'fatou@example.org' },
+  externalRef: 'leave-42',
+});
+
+const current = await sign.signingCases.get(leave.id);
+await sign.signingCases.remind(leave.id, 'director');
+await sign.signingCases.replace(leave.id, 'director', 'moussa@example.org');
+await sign.signingCases.cancel(leave.id, { reason: 'Dates changed' });
+```
+
+Follow it with the `signing_case.step_signed`, `signing_case.completed`, `signing_case.refused` and
+`signing_case.cancelled` webhooks.
+
 ## Test mode
 
 Develop with a test key (`lk_test_…`, created in LOOKA Sign Settings): same documents and calls, but emails only
